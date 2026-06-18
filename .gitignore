@@ -1,0 +1,7 @@
+/target/
+/.cpcache/
+/.clj-kondo/.cache/
+*.class
+
+# The proprietary SQL Anywhere JDBC driver must be supplied locally (see README); don't commit it.
+/lib/*.jar

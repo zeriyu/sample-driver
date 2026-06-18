@@ -1,70 +1,109 @@
-# Note: build instructions for this are out of date, please refer to the [build instructions for our sample Sudoku Driver instead](https://github.com/metabase/sudoku-driver/tree/master).
+# Metabase SQL Anywhere Driver
 
-# Metabase Sample Driver
+A community [Metabase](https://www.metabase.com) driver for **SAP SQL Anywhere 17**.
 
-This is an example of a 3rd party driver, similar to the [sudoku-driver](https://github.com/metabase/sudoku-driver), with the following differences:
+It is a `:sql-jdbc`-based driver that connects through the iAnywhere JDBC 4 driver
+(`sajdbc4.jar`) and translates Metabase queries into SQL Anywhere's (largely
+Transact-SQL compatible) dialect.
 
-* it connects to a real (Postgres) database and executes queries there
-* it has the test extensions defines, so that the full Metabase core test suite can run against it
+> **Note**: this is a 3rd-party driver and is not officially supported by SAP or Metabase.
 
-**Note**: although this is a functionally identical clone of the Postgres driver we ship with the product, it should not be used in production.  It will not be maintained regularly or supported for production usage.
+## The JDBC driver (`sajdbc4.jar`)
 
-## Usage
+SQL Anywhere's JDBC driver is **proprietary** and is **not** published to Maven
+Central. It ships with the SQL Anywhere 17 client/server installation. After
+installing SQL Anywhere you will find it at:
 
-Build the same way as the suduko-driver
+```
+$SQLANY17/java/sajdbc4.jar
+```
 
-`clojure -X:dev:build`
+Copy it into this project's `lib/` directory so the build and tests can find it:
+
+```
+mkdir -p lib
+cp "$SQLANY17/java/sajdbc4.jar" lib/sajdbc4.jar
+```
+
+(Alternatively, edit the `:local/root` path in `deps.edn` to point at wherever the
+jar lives on your machine.)
+
+The native client library that `sajdbc4.jar` depends on (`dbjdbc17`) must also be
+available at runtime via the OS library path (`LD_LIBRARY_PATH` on Linux,
+`DYLD_LIBRARY_PATH` on macOS, `PATH` on Windows) — this is usually handled by
+sourcing the SQL Anywhere environment script (e.g. `source $SQLANY17/bin64/sa_config.sh`).
+
+## Building
+
+The driver is built the same way as Metabase's other community drivers (see the
+[sample Sudoku driver build instructions](https://github.com/metabase/sudoku-driver)).
+Point the `:build` alias in `deps.edn` at your local Metabase checkout, then run:
+
+```
+clojure -X:build
+```
+
+The resulting `sqlanywhere.metabase-driver.jar` will be written to `./target`.
+Drop it into your Metabase instance's `plugins/` directory and restart Metabase.
+
+## Connecting
+
+When adding a SQL Anywhere database in Metabase you can configure:
+
+| Field             | JDBC parameter | Notes                                                            |
+|-------------------|----------------|------------------------------------------------------------------|
+| Host              | `Host`         | hostname or IP of the database server                            |
+| Port              | `Host` (`:port`) | defaults to `2638`                                             |
+| Database name     | `DBN`          | the running database name on the server                          |
+| Server name       | `Server`       | optional — the SQL Anywhere engine/server name                   |
+| Username          | `UID`          |                                                                  |
+| Password          | `PWD`          |                                                                  |
+| Additional options| —              | appended to the connection string, e.g. `Encryption=TLS(...)`    |
+
+These map onto a JDBC URL of the form:
+
+```
+jdbc:sqlanywhere:Host=host:port;Server=eng;DBN=db;UID=user;PWD=pass
+```
+
+## Feature notes
+
+* **Date/time** functions are implemented with `DATEADD` / `DATEDIFF` / `DATEPART`.
+* **Regex extraction** (`regex-match-first`) uses `REGEXP_SUBSTR`.
+* **Set timezone** is not advertised — SQL Anywhere uses the `time_zone_adjustment`
+  option, which doesn't map cleanly onto Metabase's report-timezone mechanism.
+* **Percentile / median aggregations** that rely on `PERCENTILE_CONT` are disabled;
+  `median` falls back to SQL Anywhere's `MEDIAN()` aggregate.
 
 ## Testing
 
-### Set Up
-Running the Metabase test suite using your driver requires a bit of one-time setup.  You will need to create (or edit, if you have an existing one), your personal `deps.edn` file at `~/.clojure/deps.edn`, to add a new alias for your custom driver.  Note that if you have this `:aliases` map already, you will just need to create a new entry here.
+### Set up
 
-```
-{:aliases {
-  :user/sample-driver {:extra-paths ["/path/to/sample-driver/test"]
-                       :extra-deps {metabase/sample-driver {:local/root "/path/to/sample-driver"}}}
-}}
-```
+To run the Metabase core test suite against this driver you need a reachable SQL
+Anywhere 17 instance and a `:user/sqlanywhere` alias in your personal
+`~/.clojure/deps.edn`:
 
-### Interactive Testing
-
-To run Metabase tests, go to your [Metabase core](https://github.com/metabase/metabase) repository, then run the following:
-
-```
-MB_SAMPLE_DRIVER_TEST_PLUGIN_MANIFEST_PATH=/path/to/sample-driver/resources/metabase-plugin.yaml clojure -M:dev:ee:ee-dev:drivers:drivers-dev:user:trace:deps-alpha:user/sample-driver:nrepl >/tmp/metabase/repl.out 2>&1
+```clojure
+{:aliases
+ {:user/sqlanywhere {:extra-paths ["/path/to/sqlanywhere-driver/test"]
+                     :extra-deps  {metabase/sqlanywhere-driver {:local/root "/path/to/sqlanywhere-driver"}}}}}
 ```
 
-If you want to use remote Java debugging to diagnose test issues, you can add the following options right after `clojure` above.  These will enble the remote debugger (on port `15319`, although you can change it), and also disable local variable clearing, so you can more easily walk up the call stack when suspended at a breakpoint.
-
-`-J-Dclojure.compiler.disable-locals-clearing=true -J-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=15319`
-
-Once the nREPL starts up, you can run the following:
+Configure the connection via environment variables:
 
 ```
-;; load the interactive testing namespace
-(require '[dev.driver.testing.interactive :as interactive])
-
-;; test your driver interactively
-(interactive/interactively-test-driver :sample-driver)
+export MB_SQLANYWHERE_TEST_HOST=localhost
+export MB_SQLANYWHERE_TEST_PORT=2638
+export MB_SQLANYWHERE_TEST_SERVER=myeng17   # optional
+export MB_SQLANYWHERE_TEST_DB=metabase_test
+export MB_SQLANYWHERE_TEST_USER=DBA
+export MB_SQLANYWHERE_TEST_PASSWORD=sql
+export DRIVERS=sqlanywhere
 ```
 
-At this point, you should see a series of prompts on the screen to enter all the driver's connection properties.  Enter a value for each one, hitting enter after each value.  At the end, you will see some output like the following:
+### Driver-local unit tests
 
-```
-Storing to store db-details to `user/details`.
-Run `(user/test-connect!) to test a connection using these details`.
-Use `(user/run-tests!)` to execute tests against the connection details you entered.  Pass an optional argument to only run certain tests.  Ex:
-  `(run-tests! 'metabase.query-processor-test.string-extracts-test)`
-```
-
-Now, you can simply run `details` to see the map of connection details you just entered (which corresponds to the values you would type in the UI Admin section for this database).
-
-To test that a connection can be successfully established, just run `(test-connect!)` and you should see `Successfully connected` (or an error message if it fails).  You can also run a small test suite using:
-
-```
-(run-tests! 'metabase.query-processor-test.string-extracts-test)
-```
-
-To run the full test suite, simply leave out the argument, but note this is involved and will take a while.  In either case, a report will be printed at the end.
-
+The connection-spec and type-mapping tests in
+`test/metabase/driver/sqlanywhere_test.clj` are pure and do not require a live
+database; the remaining `mt/test-driver` tests are skipped unless `:sqlanywhere`
+is in `DRIVERS` and the environment variables above are set.
