@@ -1,17 +1,22 @@
 {:paths
  ["src" "resources"]
 
+ ;; The SQL Anywhere JDBC driver (`sajdbc4.jar`) is proprietary and is NOT published to Maven Central. It ships with
+ ;; the SQL Anywhere 17 client/server install (look under `$SQLANY17/java/sajdbc4.jar`). Copy it into the `lib/`
+ ;; directory of this project (or point the :local/root below at wherever it lives on your machine) so it is on the
+ ;; classpath when building and running the driver.
  :deps
- {org.postgresql/postgresql {:mvn/version "42.3.1"}}
+ {com.sap.sqlanywhere/sajdbc4 {:local/root "lib/sajdbc4.jar"}}
 
  ;; build the driver with clojure -X:build
  :aliases
  {:build
-  ;; to avoid hardcoding these paths in the project-level deps file, an alias pointing to these extra-deps can be defined in user-specific ~/.clojure/deps.edn
-  ;; files instead; suppose we do so, and call it :metabase-core-deps, then we can simply add :metabase-core-deps to the build invocation above	
-  {:extra-deps {metabase/metabase-core {:local/root "/Users/jeffevans-metabase/dev/metabase/metabase"}
-                metabase/build-drivers {:local/root "/Users/jeffevans-metabase/dev/metabase/metabase/bin/build-drivers"}}
+  ;; To avoid hardcoding these paths in the project-level deps file, an alias pointing to these extra-deps can be
+  ;; defined in a user-specific ~/.clojure/deps.edn file instead; suppose we do so, and call it :metabase-core-deps,
+  ;; then we can simply add :metabase-core-deps to the build invocation above.
+  {:extra-deps {metabase/metabase-core  {:local/root "/path/to/metabase"}
+                metabase/build-drivers  {:local/root "/path/to/metabase/bin/build-drivers"}}
    :exec-fn    build-drivers.build-driver/build-driver!
-   :exec-args  {:driver      :sample-driver
+   :exec-args  {:driver      :sqlanywhere
                 :project-dir "."
                 :target-dir  "./target"}}}}
